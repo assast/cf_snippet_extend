@@ -1535,13 +1535,30 @@
 
         // Global state for CFIP pagination and search
         let cfipSearchText = '';
-        let cfipStatusFilter = JSON.parse(localStorage.getItem('cfipStatusFilter')) || ['enabled', 'disabled', 'invalid'];
+        let cfipStatusFilter = (function () {
+            const saved = localStorage.getItem('cfipStatusFilter');
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed)) {
+                        // 只保留合法状态值；空数组视为"未设置"并回退到全选。
+                        // 否则 localStorage 里的 "[]" 会让 renderCFIPs 过滤掉全部数据（Total 0），
+                        // 且 JSON.parse("[]") 是 truthy，原来的 `|| 默认值` 兜不住。
+                        const valid = parsed.filter(s => ['enabled', 'disabled', 'invalid'].includes(s));
+                        if (valid.length > 0) return valid;
+                    }
+                } catch (e) {
+                    console.error('Failed to parse cfipStatusFilter from localStorage', e);
+                }
+            }
+            return ['enabled', 'disabled', 'invalid'];
+        })();
         let cfipSyncFilter = (function () {
             const saved = localStorage.getItem('cfipSyncFilter');
             if (saved) {
                 try {
                     const parsed = JSON.parse(saved);
-                    if (Array.isArray(parsed)) return parsed;
+                    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
                 } catch (e) {
                     console.error('Failed to parse cfipSyncFilter from localStorage', e);
                 }
@@ -1553,7 +1570,7 @@
             if (saved) {
                 try {
                     const parsed = JSON.parse(saved);
-                    if (Array.isArray(parsed)) return parsed;
+                    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
                 } catch (e) {
                     console.error('Failed to parse cfipNodeFilter from localStorage', e);
                 }
@@ -2206,7 +2223,18 @@ ${pathFormat === 'compact' ? `<div class="card-info-row"><strong>代理模式:</
             const endIndex = startIndex + cfipPageSize;
             const pageData = filteredData.slice(startIndex, endIndex);
 
-            if (true) {
+            // 数据存在但被筛选条件全部过滤时给出明确提示，避免被误认为"没有数据"
+            const cfipNoResult = filteredData.length === 0 && cachedCFIPs.length > 0;
+            if (cfipNoResult) {
+                document.getElementById('cfipTable').innerHTML = `<tr><td colspan="13" style="text-align:center;padding:28px 16px;color:#8a6d3b;background:#fff8e6;line-height:1.8">共 ${cachedCFIPs.length} 条 CFIP 数据，但当前筛选条件（状态 / DNS同步 / 节点黑名单 / 搜索关键词）把它们全部过滤了。<br>请检查上方筛选项，尤其是「状态」是否被全部取消勾选。</td></tr>`;
+                document.getElementById('cfipCardView').innerHTML = '';
+                document.getElementById('cfipCheckAll').checked = false;
+                document.getElementById('cfipListView').classList.remove('hidden');
+                document.getElementById('cfipCardView').classList.add('hidden');
+                updateCFIPPaginationControls(0);
+            }
+
+            if (!cfipNoResult) {
                 // 列表视图
                 document.getElementById('cfipTable').innerHTML = pageData.map(i => {
                     const status = i.status || 'enabled';
